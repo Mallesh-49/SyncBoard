@@ -105,6 +105,12 @@ collabspace/
 - **Frontend Real-Time Sync (`useBoardRealtime.ts`):**
   - Automatic WebSocket connection & reconnect backoff, throttled cursor broadcasting, live remote cursor overlay layer in `CanvasWorkspace`, connection status badge, and active collaborator count.
 
+### Phase 5 — Concurrent Editing (Yjs CRDT)
+- **Selective CRDT Boundary (`yjsCanvasDoc.ts`):**
+  - Uses `Y.Doc` + `Y.Map<CanvasElement>` (`yjs`) for conflict-free concurrent canvas element synchronization while keeping auth, RBAC, and REST persistence server-authoritative.
+- **Binary Yjs WebSocket Relay (`BoardWebSocketHandler.java`):**
+  - Handles both JSON application frames (presence/cursors) and binary Yjs CRDT frames (`BinaryMessage`), enforcing `BoardRole.canEdit()` before relaying updates across the room and syncing full state to newly joined peers.
+
 ---
 
 ## Prerequisites

@@ -44,45 +44,38 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
   const shapeRefs = useRef<Record<string, Konva.Node | null>>({});
   const drawingStartRef = useRef<{ x: number; y: number } | null>(null);
 
-  const handleRemoteCreate = useCallback((el: CanvasElement) => {
-    setElements((prev) => (prev.some((item) => item.id === el.id) ? prev : [...prev, el]));
-  }, []);
-
-  const handleRemoteUpdate = useCallback((el: CanvasElement) => {
-    setElements((prev) => prev.map((item) => (item.id === el.id ? el : item)));
-  }, []);
-
-  const handleRemoteDelete = useCallback((id: string) => {
-    setElements((prev) => prev.filter((item) => item.id !== id));
-    setSelectedId((prev) => (prev === id ? null : prev));
-  }, []);
-
   const {
     status: wsStatus,
     activeUsers,
     remoteCursors,
+    yjsElements,
+    seedYjsElements,
+    upsertYjsElement,
+    deleteYjsElement,
     sendCursor,
-    sendElementCreate,
-    sendElementUpdate,
-    sendElementDelete,
   } = useBoardRealtime({
     boardId: board.id,
     currentUserId: user?.id,
-    onRemoteElementCreate: handleRemoteCreate,
-    onRemoteElementUpdate: handleRemoteUpdate,
-    onRemoteElementDelete: handleRemoteDelete,
+    canEdit,
   });
+
+  useEffect(() => {
+    setElements(yjsElements);
+  }, [yjsElements]);
 
   useEffect(() => {
     setLoading(true);
     canvasApi
       .listCanvasElements(board.id)
-      .then((list) => setElements(list))
+      .then((list) => {
+        seedYjsElements(list);
+        setElements(list);
+      })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : 'Failed to load canvas');
       })
       .finally(() => setLoading(false));
-  }, [board.id]);
+  }, [board.id, seedYjsElements]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -126,47 +119,46 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
 
   const persistNewElement = useCallback(
     async (el: CanvasElement) => {
-      setElements((prev) => [...prev, el]);
+      upsertYjsElement(el);
       try {
         const saved = await canvasApi.createCanvasElement(board.id, toPayload(el));
-        setElements((prev) => prev.map((item) => (item.id === el.id ? saved : item)));
-        sendElementCreate(saved);
+        upsertYjsElement(saved);
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : 'Failed to save element');
-        setElements((prev) => prev.filter((item) => item.id !== el.id));
+        deleteYjsElement(el.id);
       }
     },
-    [board.id, sendElementCreate, toPayload]
+    [board.id, deleteYjsElement, toPayload, upsertYjsElement]
   );
 
   const persistUpdateElement = useCallback(
     async (updated: CanvasElement) => {
-      setElements((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      upsertYjsElement(updated);
       try {
         const saved = await canvasApi.updateCanvasElement(board.id, updated.id, toPayload(updated));
-        setElements((prev) => prev.map((item) => (item.id === saved.id ? saved : item)));
-        sendElementUpdate(saved);
+        upsertYjsElement(saved);
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : 'Failed to update element');
       }
     },
-    [board.id, sendElementUpdate, toPayload]
+    [board.id, toPayload, upsertYjsElement]
   );
 
   const handleDeleteSelected = useCallback(async () => {
     if (!selectedId || !canEdit) return;
     const targetId = selectedId;
-    const snapshot = elements;
+    const snapshot = elements.find((el) => el.id === targetId);
     setSelectedId(null);
-    setElements((prev) => prev.filter((item) => item.id !== targetId));
+    deleteYjsElement(targetId);
     try {
       await canvasApi.deleteCanvasElement(board.id, targetId);
-      sendElementDelete(targetId);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to delete element');
-      setElements(snapshot);
+      if (snapshot) {
+        upsertYjsElement(snapshot);
+      }
     }
-  }, [board.id, canEdit, elements, selectedId, sendElementDelete]);
+  }, [board.id, canEdit, deleteYjsElement, elements, selectedId, upsertYjsElement]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

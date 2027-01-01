@@ -9,6 +9,7 @@ import type {
   WsMessage,
   WsMessageType,
 } from './types';
+import { YjsCanvasDoc } from './yjsCanvasDoc';
 
 const CURSOR_COLORS = ['#f43f5e', '#38bdf8', '#10b981', '#f59e0b', '#a855f7', '#ec4899'];
 
@@ -29,14 +30,16 @@ export function buildBoardWsUrl(boardId: string, token: string): string {
 interface UseBoardRealtimeOptions {
   boardId: string;
   currentUserId?: string;
-  onRemoteElementCreate: (element: CanvasElement) => void;
-  onRemoteElementUpdate: (element: CanvasElement) => void;
-  onRemoteElementDelete: (elementId: string) => void;
+  canEdit?: boolean;
+  onRemoteElementCreate?: (element: CanvasElement) => void;
+  onRemoteElementUpdate?: (element: CanvasElement) => void;
+  onRemoteElementDelete?: (elementId: string) => void;
 }
 
 export function useBoardRealtime({
   boardId,
   currentUserId,
+  canEdit = false,
   onRemoteElementCreate,
   onRemoteElementUpdate,
   onRemoteElementDelete,
@@ -44,8 +47,10 @@ export function useBoardRealtime({
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');
   const [activeUsers, setActiveUsers] = useState<PresenceUser[]>([]);
   const [remoteCursors, setRemoteCursors] = useState<Record<string, RemoteCursor>>({});
+  const [yjsElements, setYjsElements] = useState<CanvasElement[]>([]);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const yjsRef = useRef<YjsCanvasDoc | null>(null);
   const lastCursorSentAtRef = useRef<number>(0);
   const callbacksRef = useRef({
     onRemoteElementCreate,
@@ -62,6 +67,32 @@ export function useBoardRealtime({
   }, [onRemoteElementCreate, onRemoteElementUpdate, onRemoteElementDelete]);
 
   useEffect(() => {
+    const yjsDoc = new YjsCanvasDoc();
+    yjsRef.current = yjsDoc;
+
+    const handleMapChange = () => {
+      setYjsElements(yjsDoc.getElements());
+    };
+    yjsDoc.elementsMap.observe(handleMapChange);
+
+    const handleDocUpdate = (update: Uint8Array, origin: unknown) => {
+      if (origin !== 'local') return;
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(update);
+      }
+    };
+    yjsDoc.doc.on('update', handleDocUpdate);
+
+    return () => {
+      yjsDoc.elementsMap.unobserve(handleMapChange);
+      yjsDoc.doc.off('update', handleDocUpdate);
+      yjsDoc.destroy();
+      yjsRef.current = null;
+    };
+  }, [boardId]);
+
+  useEffect(() => {
     const token = getStoredToken();
     if (!token || typeof WebSocket === 'undefined') {
       setStatus('disconnected');
@@ -76,6 +107,7 @@ export function useBoardRealtime({
       setStatus('connecting');
 
       const ws = new WebSocket(buildBoardWsUrl(boardId, token!));
+      ws.binaryType = 'arraybuffer';
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -85,6 +117,11 @@ export function useBoardRealtime({
       };
 
       ws.onmessage = (event) => {
+        if (event.data instanceof ArrayBuffer) {
+          yjsRef.current?.applyRemoteUpdate(new Uint8Array(event.data));
+          return;
+        }
+
         try {
           const msg = JSON.parse(String(event.data)) as WsMessage<Record<string, unknown>>;
 
@@ -98,6 +135,9 @@ export function useBoardRealtime({
             setActiveUsers((prev) =>
               prev.some((u) => u.userId === joined.userId) ? prev : [...prev, joined]
             );
+            if (canEdit && yjsRef.current && ws.readyState === WebSocket.OPEN) {
+              ws.send(yjsRef.current.encodeFullState());
+            }
             return;
           }
 
@@ -130,17 +170,17 @@ export function useBoardRealtime({
           }
 
           if (msg.type === 'ELEMENT_CREATE' && msg.payload) {
-            callbacksRef.current.onRemoteElementCreate(msg.payload as unknown as CanvasElement);
+            callbacksRef.current.onRemoteElementCreate?.(msg.payload as unknown as CanvasElement);
             return;
           }
 
           if (msg.type === 'ELEMENT_UPDATE' && msg.payload) {
-            callbacksRef.current.onRemoteElementUpdate(msg.payload as unknown as CanvasElement);
+            callbacksRef.current.onRemoteElementUpdate?.(msg.payload as unknown as CanvasElement);
             return;
           }
 
           if (msg.type === 'ELEMENT_DELETE' && msg.payload?.id) {
-            callbacksRef.current.onRemoteElementDelete(String(msg.payload.id));
+            callbacksRef.current.onRemoteElementDelete?.(String(msg.payload.id));
           }
         } catch {
           // Ignore malformed frames
@@ -166,7 +206,7 @@ export function useBoardRealtime({
       wsRef.current?.close();
       wsRef.current = null;
     };
-  }, [boardId, currentUserId]);
+  }, [boardId, canEdit, currentUserId]);
 
   const sendMessage = useCallback((type: WsMessageType, payload: unknown) => {
     const ws = wsRef.current;
@@ -184,6 +224,18 @@ export function useBoardRealtime({
     },
     [sendMessage]
   );
+
+  const seedYjsElements = useCallback((elements: CanvasElement[]) => {
+    yjsRef.current?.seedFromRest(elements);
+  }, []);
+
+  const upsertYjsElement = useCallback((element: CanvasElement) => {
+    yjsRef.current?.upsertLocal(element);
+  }, []);
+
+  const deleteYjsElement = useCallback((id: string) => {
+    yjsRef.current?.deleteLocal(id);
+  }, []);
 
   const sendElementCreate = useCallback(
     (element: CanvasElement) => sendMessage('ELEMENT_CREATE', element),
@@ -204,6 +256,10 @@ export function useBoardRealtime({
     status,
     activeUsers,
     remoteCursors: Object.values(remoteCursors),
+    yjsElements,
+    seedYjsElements,
+    upsertYjsElement,
+    deleteYjsElement,
     sendCursor,
     sendElementCreate,
     sendElementUpdate,

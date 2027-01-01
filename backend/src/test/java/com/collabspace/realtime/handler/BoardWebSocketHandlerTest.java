@@ -1,5 +1,6 @@
 package com.collabspace.realtime.handler;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -14,6 +15,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
@@ -58,5 +60,36 @@ class BoardWebSocketHandlerTest {
         handler.handleTextMessage(session, new TextMessage("{\"type\":\"ELEMENT_UPDATE\",\"payload\":{\"id\":\"e1\"}}"));
 
         verify(roomManager).broadcastExcept(eq(boardId), eq("s1"), contains("ELEMENT_UPDATE"));
+    }
+
+    @Test
+    void viewerCannotBroadcastBinaryYjsUpdate() {
+        UUID boardId = UUID.randomUUID();
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getAttributes()).thenReturn(Map.of(
+                WebSocketAuthInterceptor.ATTR_BOARD_ID, boardId,
+                WebSocketAuthInterceptor.ATTR_BOARD_ROLE, BoardRole.VIEWER
+        ));
+
+        handler.handleBinaryMessage(session, new BinaryMessage(new byte[]{1, 2, 3}));
+
+        verify(roomManager, never()).broadcastBinaryExcept(eq(boardId), any(), any());
+        verify(roomManager).sendToSession(eq(session), contains("ERROR"));
+    }
+
+    @Test
+    void editorCanBroadcastBinaryYjsUpdate() {
+        UUID boardId = UUID.randomUUID();
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getId()).thenReturn("s1");
+        when(session.getAttributes()).thenReturn(Map.of(
+                WebSocketAuthInterceptor.ATTR_BOARD_ID, boardId,
+                WebSocketAuthInterceptor.ATTR_BOARD_ROLE, BoardRole.EDITOR
+        ));
+
+        byte[] payload = new byte[]{10, 20, 30};
+        handler.handleBinaryMessage(session, new BinaryMessage(payload));
+
+        verify(roomManager).broadcastBinaryExcept(boardId, "s1", payload);
     }
 }

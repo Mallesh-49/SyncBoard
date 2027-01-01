@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
@@ -77,6 +78,18 @@ public class RoomSessionManager {
         }
     }
 
+    public void broadcastBinaryExcept(UUID boardId, String excludedSessionId, byte[] payload) {
+        Set<WebSocketSession> sessions = rooms.getOrDefault(boardId, Set.of());
+        BinaryMessage message = new BinaryMessage(payload);
+
+        for (WebSocketSession session : sessions) {
+            if (!session.isOpen() || session.getId().equals(excludedSessionId)) {
+                continue;
+            }
+            sendBinarySafe(session, message);
+        }
+    }
+
     private void sendSafe(WebSocketSession session, TextMessage message) {
         try {
             synchronized (session) {
@@ -84,6 +97,16 @@ public class RoomSessionManager {
             }
         } catch (IOException ex) {
             log.warn("Failed to send WebSocket message to session {}", session.getId(), ex);
+        }
+    }
+
+    private void sendBinarySafe(WebSocketSession session, BinaryMessage message) {
+        try {
+            synchronized (session) {
+                session.sendMessage(message);
+            }
+        } catch (IOException ex) {
+            log.warn("Failed to send binary WebSocket message to session {}", session.getId(), ex);
         }
     }
 }

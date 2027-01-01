@@ -8,22 +8,24 @@ import com.collabspace.realtime.interceptor.WebSocketAuthInterceptor;
 import com.collabspace.realtime.session.RoomSessionManager;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
-import org.springframework.web.socket.handler.TextWebSocketHandler;
+import org.springframework.web.socket.handler.AbstractWebSocketHandler;
 
 /**
- * Handles board room presence, ephemeral cursor broadcasts, and live element updates.
+ * Handles JSON application events (presence, cursors) and binary Yjs CRDT updates.
  */
 @Component
-public class BoardWebSocketHandler extends TextWebSocketHandler {
+public class BoardWebSocketHandler extends AbstractWebSocketHandler {
 
     private static final Logger log = LoggerFactory.getLogger(BoardWebSocketHandler.class);
 
@@ -94,6 +96,22 @@ public class BoardWebSocketHandler extends TextWebSocketHandler {
                 incoming.payload()
         );
         roomManager.broadcastExcept(boardId, session.getId(), objectMapper.writeValueAsString(outgoing));
+    }
+
+    @Override
+    protected void handleBinaryMessage(WebSocketSession session, BinaryMessage message) {
+        UUID boardId = (UUID) session.getAttributes().get(WebSocketAuthInterceptor.ATTR_BOARD_ID);
+        BoardRole role = (BoardRole) session.getAttributes().get(WebSocketAuthInterceptor.ATTR_BOARD_ROLE);
+
+        if (role == null || !role.canEdit()) {
+            sendError(session, "Editor or owner permission required for CRDT updates");
+            return;
+        }
+
+        ByteBuffer buffer = message.getPayload();
+        byte[] bytes = new byte[buffer.remaining()];
+        buffer.get(bytes);
+        roomManager.broadcastBinaryExcept(boardId, session.getId(), bytes);
     }
 
     @Override

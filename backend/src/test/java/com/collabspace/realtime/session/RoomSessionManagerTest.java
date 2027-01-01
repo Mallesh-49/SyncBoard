@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
@@ -39,6 +40,10 @@ class RoomSessionManagerTest {
 
         verify(s1, never()).sendMessage(any());
         verify(s2).sendMessage(new TextMessage("{\"type\":\"CURSOR_MOVE\"}"));
+
+        byte[] yjsBytes = new byte[]{1, 2, 3, 4};
+        manager.broadcastBinaryExcept(boardId, "s1", yjsBytes);
+        verify(s2).sendMessage(new BinaryMessage(yjsBytes));
 
         manager.leave(boardId, s1);
         assertThat(manager.listPresence(boardId)).hasSize(1);
