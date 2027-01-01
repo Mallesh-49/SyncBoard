@@ -98,6 +98,13 @@ collabspace/
   - Tools for `Select`, `Rectangle`, `Circle`, `Sticky Note`, `Text`, `Connector` (arrow), and `Freehand` drawing.
   - Pan & wheel zoom, `Transformer` resize/rotate handles, drag-and-drop repositioning, double-click inline text editing, keyboard `Delete`/`Backspace` removal, and read-only enforcement for `VIEWER`/`COMMENTER` roles.
 
+### Phase 4 — Real-Time Communication
+- **Raw WebSocket Gateway (`/ws/boards/{boardId}`):**
+  - `WebSocketAuthInterceptor` authenticates JWT tokens on handshake and enforces board membership via `BoardPermissionService`.
+  - `RoomSessionManager` tracks active sessions per board room and broadcasts presence (`PRESENCE_STATE`, `USER_JOINED`, `USER_LEFT`), ephemeral cursor updates (`CURSOR_MOVE`), and role-checked element mutations (`ELEMENT_CREATE`, `ELEMENT_UPDATE`, `ELEMENT_DELETE`).
+- **Frontend Real-Time Sync (`useBoardRealtime.ts`):**
+  - Automatic WebSocket connection & reconnect backoff, throttled cursor broadcasting, live remote cursor overlay layer in `CanvasWorkspace`, connection status badge, and active collaborator count.
+
 ---
 
 ## Prerequisites

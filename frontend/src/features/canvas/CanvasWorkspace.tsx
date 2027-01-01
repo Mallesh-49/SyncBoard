@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Konva from 'konva';
 import { Arrow, Circle, Group, Layer, Line, Rect, Stage, Text, Transformer } from 'react-konva';
+import { useAuth } from '../auth/AuthContext';
 import type { Board } from '../board/types';
+import { useBoardRealtime } from '../realtime/useBoardRealtime';
 import * as canvasApi from './canvasApi';
 import type { CanvasElement, CanvasTool, SaveCanvasElementPayload } from './types';
 
@@ -21,6 +23,7 @@ const TOOL_ITEMS: { id: CanvasTool; label: string }[] = [
 ];
 
 export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
+  const { user } = useAuth();
   const canEdit = board.role === 'OWNER' || board.role === 'EDITOR';
 
   const [elements, setElements] = useState<CanvasElement[]>([]);
@@ -40,6 +43,35 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
   const transformerRef = useRef<Konva.Transformer | null>(null);
   const shapeRefs = useRef<Record<string, Konva.Node | null>>({});
   const drawingStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const handleRemoteCreate = useCallback((el: CanvasElement) => {
+    setElements((prev) => (prev.some((item) => item.id === el.id) ? prev : [...prev, el]));
+  }, []);
+
+  const handleRemoteUpdate = useCallback((el: CanvasElement) => {
+    setElements((prev) => prev.map((item) => (item.id === el.id ? el : item)));
+  }, []);
+
+  const handleRemoteDelete = useCallback((id: string) => {
+    setElements((prev) => prev.filter((item) => item.id !== id));
+    setSelectedId((prev) => (prev === id ? null : prev));
+  }, []);
+
+  const {
+    status: wsStatus,
+    activeUsers,
+    remoteCursors,
+    sendCursor,
+    sendElementCreate,
+    sendElementUpdate,
+    sendElementDelete,
+  } = useBoardRealtime({
+    boardId: board.id,
+    currentUserId: user?.id,
+    onRemoteElementCreate: handleRemoteCreate,
+    onRemoteElementUpdate: handleRemoteUpdate,
+    onRemoteElementDelete: handleRemoteDelete,
+  });
 
   useEffect(() => {
     setLoading(true);
@@ -98,12 +130,13 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
       try {
         const saved = await canvasApi.createCanvasElement(board.id, toPayload(el));
         setElements((prev) => prev.map((item) => (item.id === el.id ? saved : item)));
+        sendElementCreate(saved);
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : 'Failed to save element');
         setElements((prev) => prev.filter((item) => item.id !== el.id));
       }
     },
-    [board.id, toPayload]
+    [board.id, sendElementCreate, toPayload]
   );
 
   const persistUpdateElement = useCallback(
@@ -112,11 +145,12 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
       try {
         const saved = await canvasApi.updateCanvasElement(board.id, updated.id, toPayload(updated));
         setElements((prev) => prev.map((item) => (item.id === saved.id ? saved : item)));
+        sendElementUpdate(saved);
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : 'Failed to update element');
       }
     },
-    [board.id, toPayload]
+    [board.id, sendElementUpdate, toPayload]
   );
 
   const handleDeleteSelected = useCallback(async () => {
@@ -127,11 +161,12 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
     setElements((prev) => prev.filter((item) => item.id !== targetId));
     try {
       await canvasApi.deleteCanvasElement(board.id, targetId);
+      sendElementDelete(targetId);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to delete element');
       setElements(snapshot);
     }
-  }, [board.id, canEdit, elements, selectedId]);
+  }, [board.id, canEdit, elements, selectedId, sendElementDelete]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -268,9 +303,11 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
   }
 
   function handleMouseMove() {
-    if (!draftElement || !drawingStartRef.current) return;
     const coords = getPointerCanvasCoords();
-    if (!coords) return;
+    if (coords) {
+      sendCursor(coords.x, coords.y);
+    }
+    if (!draftElement || !drawingStartRef.current || !coords) return;
 
     if (draftElement.type === 'FREEHAND') {
       const existing = (draftElement.data.points as number[]) ?? [];
@@ -401,6 +438,22 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
         </div>
 
         <div className="flex items-center gap-2 text-xs text-slate-400">
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+              wsStatus === 'connected'
+                ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
+                : wsStatus === 'connecting'
+                  ? 'bg-amber-950 text-amber-300 border border-amber-800'
+                  : 'bg-slate-800 text-slate-400'
+            }`}
+          >
+            {wsStatus === 'connected' ? 'Live' : wsStatus === 'connecting' ? 'Connecting' : 'Offline'}
+          </span>
+          {activeUsers.length > 0 && (
+            <span className="hidden sm:inline text-slate-300" title={activeUsers.map((u) => u.displayName).join(', ')}>
+              {activeUsers.length} online
+            </span>
+          )}
           <span>{Math.round(stageScale * 100)}%</span>
           <button
             type="button"
@@ -599,6 +652,20 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
             })}
 
             <Transformer ref={transformerRef} rotateEnabled={canEdit} />
+          </Layer>
+          <Layer listening={false}>
+            {remoteCursors.map((cursor) => (
+              <Group key={cursor.userId} x={cursor.x} y={cursor.y}>
+                <Circle radius={5} fill={cursor.color} />
+                <Text
+                  x={8}
+                  y={-6}
+                  text={cursor.displayName}
+                  fontSize={12}
+                  fill={cursor.color}
+                />
+              </Group>
+            ))}
           </Layer>
         </Stage>
 

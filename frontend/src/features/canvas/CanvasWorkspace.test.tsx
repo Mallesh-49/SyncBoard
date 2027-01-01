@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
+import { AuthProvider } from '../auth/AuthContext';
 import { CanvasWorkspace } from './CanvasWorkspace';
 import type { Board } from '../board/types';
 
@@ -45,7 +46,11 @@ describe('CanvasWorkspace', () => {
       })
     );
 
-    render(<CanvasWorkspace board={baseBoard} onBack={vi.fn()} />);
+    render(
+      <AuthProvider>
+        <CanvasWorkspace board={baseBoard} onBack={vi.fn()} />
+      </AuthProvider>
+    );
 
     await waitFor(() => {
       expect(screen.getByText('Event Bus')).toBeInTheDocument();
@@ -65,7 +70,11 @@ describe('CanvasWorkspace', () => {
       })
     );
 
-    render(<CanvasWorkspace board={{ ...baseBoard, role: 'VIEWER' }} onBack={vi.fn()} />);
+    render(
+      <AuthProvider>
+        <CanvasWorkspace board={{ ...baseBoard, role: 'VIEWER' }} onBack={vi.fn()} />
+      </AuthProvider>
+    );
 
     await waitFor(() => {
       expect(screen.getByText(/Read-only/)).toBeInTheDocument();
