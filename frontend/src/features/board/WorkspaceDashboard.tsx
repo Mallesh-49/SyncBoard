@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '../auth/AuthContext';
+import { CanvasWorkspace } from '../canvas/CanvasWorkspace';
 import * as workspaceApi from '../workspace/workspaceApi';
 import type { Workspace } from '../workspace/types';
 import * as boardApi from './boardApi';
@@ -19,6 +20,7 @@ export function WorkspaceDashboard() {
   const [inviteRole, setInviteRole] = useState<Exclude<BoardRole, 'OWNER'>>('EDITOR');
   const [createdInviteToken, setCreatedInviteToken] = useState<string | null>(null);
   const [acceptToken, setAcceptToken] = useState('');
+  const [activeCanvasBoard, setActiveCanvasBoard] = useState<Board | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -119,6 +121,15 @@ export function WorkspaceDashboard() {
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to accept invite');
     }
+  }
+
+  if (activeCanvasBoard) {
+    return (
+      <CanvasWorkspace
+        board={activeCanvasBoard}
+        onBack={() => setActiveCanvasBoard(null)}
+      />
+    );
   }
 
   return (
@@ -260,7 +271,13 @@ export function WorkspaceDashboard() {
                   <h3 className="text-sm font-semibold text-white">
                     {selectedBoard.title} &mdash; Members
                   </h3>
-                  <span className="text-xs text-slate-400">Canvas arrives in Phase 3</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveCanvasBoard(selectedBoard)}
+                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
+                  >
+                    Open Canvas
+                  </button>
                 </div>
 
                 <ul className="space-y-1 text-xs text-slate-300">

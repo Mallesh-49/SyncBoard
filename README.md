@@ -50,7 +50,8 @@ collabspace/
 │       ├── features/
 │       │   ├── auth/                               # AuthContext, AuthPage (Sign In / Register)
 │       │   ├── workspace/                          # Workspace API & types
-│       │   └── board/                              # WorkspaceDashboard, board creation, invites & members
+│       │   ├── board/                              # WorkspaceDashboard, board creation, invites & members
+│       │   └── canvas/                             # Konva CanvasWorkspace (shapes, sticky notes, text, connectors, freehand)
 │       ├── App.tsx                                 # Root auth-gated shell
 │       └── App.test.tsx                            # Vitest + React Testing Library tests
 ├── .env.example                                    # Environment variable template
@@ -87,6 +88,15 @@ collabspace/
 - **Frontend UI:**
   - `AuthPage` (Sign In / Register toggle) + `AuthContext` with `localStorage` JWT session restoration
   - `WorkspaceDashboard` with workspace creation/switching, board creation/selection, board member/role viewer, invite token generation, and invite acceptance
+
+### Phase 3 — Interactive Canvas
+- **Database Schema (`V3__board_elements.sql`):**
+  - `board_elements` storing spatial geometry (`x`, `y`, `width`, `height`, `rotation`, `z_index`), `type` (`RECTANGLE`, `CIRCLE`, `STICKY_NOTE`, `TEXT`, `CONNECTOR`, `FREEHAND`), `style_json` (`JSONB`), `data_json` (`JSONB`), and monotonic `version`.
+- **Canvas REST API (`/api/v1/boards/{boardId}/elements`):**
+  - `GET /elements` (any board member), `POST /elements`, `PUT /elements/{elementId}`, `DELETE /elements/{elementId}` (requires `EDITOR` or `OWNER` via `BoardPermissionService`).
+- **Interactive Konva Canvas (`CanvasWorkspace.tsx`):**
+  - Tools for `Select`, `Rectangle`, `Circle`, `Sticky Note`, `Text`, `Connector` (arrow), and `Freehand` drawing.
+  - Pan & wheel zoom, `Transformer` resize/rotate handles, drag-and-drop repositioning, double-click inline text editing, keyboard `Delete`/`Backspace` removal, and read-only enforcement for `VIEWER`/`COMMENTER` roles.
 
 ---
 
