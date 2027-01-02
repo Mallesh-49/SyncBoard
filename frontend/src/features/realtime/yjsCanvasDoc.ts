@@ -2,16 +2,21 @@ import * as Y from 'yjs';
 import type { CanvasElement } from '../canvas/types';
 
 /**
- * Selective Yjs CRDT wrapper for concurrent canvas element synchronization.
- * Permissions, auth, and REST persistence remain server-authoritative.
+ * Selective Yjs CRDT wrapper for concurrent canvas element synchronization
+ * with local Undo/Redo tracking via Y.UndoManager.
  */
 export class YjsCanvasDoc {
   readonly doc: Y.Doc;
   readonly elementsMap: Y.Map<CanvasElement>;
+  readonly undoManager: Y.UndoManager;
 
   constructor() {
     this.doc = new Y.Doc();
     this.elementsMap = this.doc.getMap<CanvasElement>('elements');
+    this.undoManager = new Y.UndoManager(this.elementsMap, {
+      trackedOrigins: new Set(['local']),
+      captureTimeout: 300,
+    });
   }
 
   seedFromRest(elements: CanvasElement[]): void {
@@ -36,6 +41,37 @@ export class YjsCanvasDoc {
     }, 'local');
   }
 
+  replaceAllLocal(elements: CanvasElement[]): void {
+    this.doc.transact(() => {
+      for (const key of Array.from(this.elementsMap.keys())) {
+        this.elementsMap.delete(key);
+      }
+      for (const el of elements) {
+        this.elementsMap.set(el.id, el);
+      }
+    }, 'local');
+  }
+
+  undo(): boolean {
+    if (!this.undoManager.canUndo()) return false;
+    this.undoManager.undo();
+    return true;
+  }
+
+  redo(): boolean {
+    if (!this.undoManager.canRedo()) return false;
+    this.undoManager.redo();
+    return true;
+  }
+
+  canUndo(): boolean {
+    return this.undoManager.canUndo();
+  }
+
+  canRedo(): boolean {
+    return this.undoManager.canRedo();
+  }
+
   applyRemoteUpdate(update: Uint8Array): void {
     Y.applyUpdate(this.doc, update, 'remote');
   }
@@ -51,6 +87,7 @@ export class YjsCanvasDoc {
   }
 
   destroy(): void {
+    this.undoManager.destroy();
     this.doc.destroy();
   }
 }

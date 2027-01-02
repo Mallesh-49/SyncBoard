@@ -127,6 +127,14 @@ collabspace/
 - **Frontend Drawer (`CollaborationDrawer.tsx`):**
   - Slide-over panel in `CanvasWorkspace` with Comments (threads, resolve, emoji reactions, `@mentions`), Activity feed, and Notifications tabs.
 
+### Phase 8 — Version Control for Boards
+- **Database Schema (`V6__board_snapshots.sql`):**
+  - `board_snapshots` storing board version number, label, serialized `elements_json` (`JSONB`), and optional `yjs_state` (`BYTEA`).
+- **Versioning API (`/api/v1/boards/{boardId}/snapshots`):**
+  - `GET /snapshots`, `POST /snapshots` (creates a versioned snapshot & logs `SNAPSHOT_CREATED`), and `POST /snapshots/{snapshotId}/restore` (restores board elements & logs `SNAPSHOT_RESTORED`).
+- **Frontend Undo/Redo & History (`Y.UndoManager`, `HistoryDrawer.tsx`):**
+  - Local `Undo` (`Ctrl+Z`) / `Redo` (`Ctrl+Y` / `Ctrl+Shift+Z`) powered by `Y.UndoManager`, plus a Version History drawer to save and restore board snapshots across connected peers.
+
 ---
 
 ## Prerequisites

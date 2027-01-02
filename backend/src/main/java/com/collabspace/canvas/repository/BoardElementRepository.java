@@ -21,4 +21,6 @@ public interface BoardElementRepository extends JpaRepository<BoardElement, UUID
     );
 
     Optional<BoardElement> findByIdAndBoardId(UUID id, UUID boardId);
+
+    void deleteAllByBoardId(UUID boardId);
 }

@@ -57,6 +57,8 @@ export function useBoardRealtime({
   const [activeUsers, setActiveUsers] = useState<PresenceUser[]>([]);
   const [remoteCursors, setRemoteCursors] = useState<Record<string, RemoteCursor>>({});
   const [yjsElements, setYjsElements] = useState<CanvasElement[]>([]);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const yjsRef = useRef<YjsCanvasDoc | null>(null);
@@ -125,6 +127,8 @@ export function useBoardRealtime({
 
     const handleMapChange = () => {
       setYjsElements(yjsDoc.getElements());
+      setCanUndo(yjsDoc.canUndo());
+      setCanRedo(yjsDoc.canRedo());
     };
     yjsDoc.elementsMap.observe(handleMapChange);
 
@@ -326,6 +330,13 @@ export function useBoardRealtime({
     yjsRef.current?.deleteLocal(id);
   }, []);
 
+  const replaceYjsElements = useCallback((elements: CanvasElement[]) => {
+    yjsRef.current?.replaceAllLocal(elements);
+  }, []);
+
+  const undo = useCallback(() => yjsRef.current?.undo() ?? false, []);
+  const redo = useCallback(() => yjsRef.current?.redo() ?? false, []);
+
   const sendElementCreate = useCallback(
     (element: CanvasElement) => sendMessage('ELEMENT_CREATE', element),
     [sendMessage]
@@ -347,10 +358,15 @@ export function useBoardRealtime({
     activeUsers,
     remoteCursors: Object.values(remoteCursors),
     yjsElements,
+    canUndo,
+    canRedo,
     seedYjsElements,
     applyServerCrdtState,
     upsertYjsElement,
     deleteYjsElement,
+    replaceYjsElements,
+    undo,
+    redo,
     sendCursor,
     sendElementCreate,
     sendElementUpdate,

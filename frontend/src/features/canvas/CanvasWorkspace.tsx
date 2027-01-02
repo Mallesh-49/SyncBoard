@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext';
 import type { Board } from '../board/types';
 import { CollaborationDrawer } from '../collaboration/CollaborationDrawer';
 import { useBoardRealtime } from '../realtime/useBoardRealtime';
+import { HistoryDrawer } from '../versioning/HistoryDrawer';
 import * as canvasApi from './canvasApi';
 import type { CanvasElement, CanvasTool, SaveCanvasElementPayload } from './types';
 
@@ -36,7 +37,7 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
   const [stageScale, setStageScale] = useState(1);
   const [stagePos, setStagePos] = useState({ x: 0, y: 0 });
   const [stageSize, setStageSize] = useState({ width: 1000, height: 650 });
-  const [showCollabDrawer, setShowCollabDrawer] = useState(false);
+  const [rightDrawer, setRightDrawer] = useState<'none' | 'collaboration' | 'history'>('none');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,10 +53,15 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
     activeUsers,
     remoteCursors,
     yjsElements,
+    canUndo,
+    canRedo,
     seedYjsElements,
     applyServerCrdtState,
     upsertYjsElement,
     deleteYjsElement,
+    replaceYjsElements,
+    undo,
+    redo,
     sendCursor,
   } = useBoardRealtime({
     boardId: board.id,
@@ -171,6 +177,20 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (editingTextId) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && canEdit) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          redo();
+        } else {
+          undo();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && canEdit) {
+        e.preventDefault();
+        redo();
+        return;
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId && canEdit) {
         e.preventDefault();
         void handleDeleteSelected();
@@ -178,7 +198,7 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canEdit, editingTextId, handleDeleteSelected, selectedId]);
+  }, [canEdit, editingTextId, handleDeleteSelected, redo, selectedId, undo]);
 
   function getPointerCanvasCoords(): { x: number; y: number } | null {
     const stage = stageRef.current;
@@ -426,6 +446,27 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
             </button>
           ))}
 
+          {canEdit && (
+            <>
+              <button
+                type="button"
+                disabled={!canUndo}
+                onClick={() => undo()}
+                className="ml-2 rounded-md border border-slate-700 px-2 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                disabled={!canRedo}
+                onClick={() => redo()}
+                className="rounded-md border border-slate-700 px-2 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+              >
+                Redo
+              </button>
+            </>
+          )}
+
           {canEdit && selectedId && (
             <button
               type="button"
@@ -484,7 +525,16 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
           </button>
           <button
             type="button"
-            onClick={() => setShowCollabDrawer((prev) => !prev)}
+            onClick={() => setRightDrawer((prev) => (prev === 'history' ? 'none' : 'history'))}
+            className="rounded border border-slate-700 px-2.5 py-1 text-slate-200 hover:bg-slate-800"
+          >
+            History
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setRightDrawer((prev) => (prev === 'collaboration' ? 'none' : 'collaboration'))
+            }
             className="rounded border border-indigo-700 bg-indigo-950/60 px-2.5 py-1 text-indigo-200 hover:bg-indigo-900/60"
           >
             Comments
@@ -729,11 +779,23 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
         )}
         </div>
 
-        {showCollabDrawer && (
+        {rightDrawer === 'collaboration' && (
           <CollaborationDrawer
             boardId={board.id}
             boardRole={board.role}
-            onClose={() => setShowCollabDrawer(false)}
+            onClose={() => setRightDrawer('none')}
+          />
+        )}
+
+        {rightDrawer === 'history' && (
+          <HistoryDrawer
+            boardId={board.id}
+            boardRole={board.role}
+            onRestored={(restored) => {
+              setSelectedId(null);
+              replaceYjsElements(restored);
+            }}
+            onClose={() => setRightDrawer('none')}
           />
         )}
       </div>

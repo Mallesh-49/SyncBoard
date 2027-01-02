@@ -68,4 +68,21 @@ describe('YjsCanvasDoc', () => {
     docA.destroy();
     lateJoiner.destroy();
   });
+
+  it('supports local undo and redo via Y.UndoManager', () => {
+    const doc = new YjsCanvasDoc();
+    doc.upsertLocal(makeElement('el-1', 100, 'Step 1'));
+    expect(doc.getElements()).toHaveLength(1);
+    expect(doc.canUndo()).toBe(true);
+
+    expect(doc.undo()).toBe(true);
+    expect(doc.getElements()).toHaveLength(0);
+    expect(doc.canRedo()).toBe(true);
+
+    expect(doc.redo()).toBe(true);
+    expect(doc.getElements()).toHaveLength(1);
+    expect(doc.getElements()[0].data.text).toBe('Step 1');
+
+    doc.destroy();
+  });
 });

@@ -112,6 +112,11 @@ public class Board {
         return currentVersion;
     }
 
+    public long incrementVersion() {
+        this.currentVersion++;
+        return this.currentVersion;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
