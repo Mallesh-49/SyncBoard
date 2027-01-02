@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { env } from '../../config/env';
 import { getStoredToken } from '../../shared/api/apiClient';
+import { saveCrdtState } from '../canvas/canvasApi';
 import type { CanvasElement } from '../canvas/types';
+import {
+  clearOfflineDirtyFlag,
+  loadOfflineCrdtState,
+  saveOfflineCrdtState,
+} from './offlineCrdtStorage';
 import type {
   ConnectionStatus,
   PresenceUser,
@@ -10,6 +16,8 @@ import type {
   WsMessageType,
 } from './types';
 import { YjsCanvasDoc } from './yjsCanvasDoc';
+
+export type SaveStatus = 'saved' | 'saving' | 'offline';
 
 const CURSOR_COLORS = ['#f43f5e', '#38bdf8', '#10b981', '#f59e0b', '#a855f7', '#ec4899'];
 
@@ -45,6 +53,7 @@ export function useBoardRealtime({
   onRemoteElementDelete,
 }: UseBoardRealtimeOptions) {
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
   const [activeUsers, setActiveUsers] = useState<PresenceUser[]>([]);
   const [remoteCursors, setRemoteCursors] = useState<Record<string, RemoteCursor>>({});
   const [yjsElements, setYjsElements] = useState<CanvasElement[]>([]);
@@ -52,6 +61,7 @@ export function useBoardRealtime({
   const wsRef = useRef<WebSocket | null>(null);
   const yjsRef = useRef<YjsCanvasDoc | null>(null);
   const lastCursorSentAtRef = useRef<number>(0);
+  const saveTimerRef = useRef<number | undefined>(undefined);
   const callbacksRef = useRef({
     onRemoteElementCreate,
     onRemoteElementUpdate,
@@ -66,9 +76,52 @@ export function useBoardRealtime({
     };
   }, [onRemoteElementCreate, onRemoteElementUpdate, onRemoteElementDelete]);
 
+  const flushCrdtSave = useCallback(async () => {
+    if (!canEdit || !yjsRef.current) return;
+    const state = yjsRef.current.encodeFullState();
+    setSaveStatus('saving');
+    try {
+      await saveCrdtState(boardId, state);
+      clearOfflineDirtyFlag(boardId);
+      setSaveStatus('saved');
+    } catch {
+      saveOfflineCrdtState(boardId, state, true);
+      setSaveStatus('offline');
+    }
+  }, [boardId, canEdit]);
+
+  const scheduleAutoSave = useCallback(() => {
+    if (!canEdit || !yjsRef.current) return;
+    const state = yjsRef.current.encodeFullState();
+    saveOfflineCrdtState(boardId, state, true);
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSaveStatus('offline');
+      return;
+    }
+
+    setSaveStatus('saving');
+    if (saveTimerRef.current !== undefined) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      void flushCrdtSave();
+    }, 1500);
+  }, [boardId, canEdit, flushCrdtSave]);
+
   useEffect(() => {
     const yjsDoc = new YjsCanvasDoc();
     yjsRef.current = yjsDoc;
+
+    // Restore any locally cached offline edits immediately
+    const cached = loadOfflineCrdtState(boardId);
+    if (cached.state) {
+      yjsDoc.applyRemoteUpdate(cached.state);
+      setYjsElements(yjsDoc.getElements());
+      if (cached.dirty && canEdit) {
+        setSaveStatus('offline');
+      }
+    }
 
     const handleMapChange = () => {
       setYjsElements(yjsDoc.getElements());
@@ -76,21 +129,46 @@ export function useBoardRealtime({
     yjsDoc.elementsMap.observe(handleMapChange);
 
     const handleDocUpdate = (update: Uint8Array, origin: unknown) => {
-      if (origin !== 'local') return;
-      const ws = wsRef.current;
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(update);
+      if (origin === 'local') {
+        const ws = wsRef.current;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(update);
+        }
+        scheduleAutoSave();
+      } else if (origin === 'remote') {
+        saveOfflineCrdtState(boardId, yjsDoc.encodeFullState(), false);
       }
     };
     yjsDoc.doc.on('update', handleDocUpdate);
 
     return () => {
+      if (saveTimerRef.current !== undefined) {
+        window.clearTimeout(saveTimerRef.current);
+      }
       yjsDoc.elementsMap.unobserve(handleMapChange);
       yjsDoc.doc.off('update', handleDocUpdate);
       yjsDoc.destroy();
       yjsRef.current = null;
     };
-  }, [boardId]);
+  }, [boardId, canEdit, scheduleAutoSave]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      const cached = loadOfflineCrdtState(boardId);
+      if (cached.dirty && canEdit) {
+        void flushCrdtSave();
+      }
+    };
+    const handleOffline = () => {
+      setSaveStatus('offline');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [boardId, canEdit, flushCrdtSave]);
 
   useEffect(() => {
     const token = getStoredToken();
@@ -111,8 +189,15 @@ export function useBoardRealtime({
       wsRef.current = ws;
 
       ws.onopen = () => {
-        if (!disposed) {
-          setStatus('connected');
+        if (disposed) return;
+        setStatus('connected');
+
+        const cached = loadOfflineCrdtState(boardId);
+        if (canEdit && yjsRef.current) {
+          ws.send(yjsRef.current.encodeFullState());
+          if (cached.dirty) {
+            void flushCrdtSave();
+          }
         }
       };
 
@@ -206,7 +291,7 @@ export function useBoardRealtime({
       wsRef.current?.close();
       wsRef.current = null;
     };
-  }, [boardId, canEdit, currentUserId]);
+  }, [boardId, canEdit, currentUserId, flushCrdtSave]);
 
   const sendMessage = useCallback((type: WsMessageType, payload: unknown) => {
     const ws = wsRef.current;
@@ -227,6 +312,10 @@ export function useBoardRealtime({
 
   const seedYjsElements = useCallback((elements: CanvasElement[]) => {
     yjsRef.current?.seedFromRest(elements);
+  }, []);
+
+  const applyServerCrdtState = useCallback((state: Uint8Array) => {
+    yjsRef.current?.applyRemoteUpdate(state);
   }, []);
 
   const upsertYjsElement = useCallback((element: CanvasElement) => {
@@ -254,10 +343,12 @@ export function useBoardRealtime({
 
   return {
     status,
+    saveStatus,
     activeUsers,
     remoteCursors: Object.values(remoteCursors),
     yjsElements,
     seedYjsElements,
+    applyServerCrdtState,
     upsertYjsElement,
     deleteYjsElement,
     sendCursor,

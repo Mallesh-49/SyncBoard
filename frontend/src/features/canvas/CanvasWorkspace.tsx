@@ -46,10 +46,12 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
 
   const {
     status: wsStatus,
+    saveStatus,
     activeUsers,
     remoteCursors,
     yjsElements,
     seedYjsElements,
+    applyServerCrdtState,
     upsertYjsElement,
     deleteYjsElement,
     sendCursor,
@@ -65,17 +67,21 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
 
   useEffect(() => {
     setLoading(true);
-    canvasApi
-      .listCanvasElements(board.id)
-      .then((list) => {
+    Promise.all([
+      canvasApi.listCanvasElements(board.id),
+      canvasApi.fetchCrdtState(board.id).catch(() => null),
+    ])
+      .then(([list, crdtState]) => {
+        if (crdtState) {
+          applyServerCrdtState(crdtState);
+        }
         seedYjsElements(list);
-        setElements(list);
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : 'Failed to load canvas');
       })
       .finally(() => setLoading(false));
-  }, [board.id, seedYjsElements]);
+  }, [applyServerCrdtState, board.id, seedYjsElements]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -430,6 +436,23 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
         </div>
 
         <div className="flex items-center gap-2 text-xs text-slate-400">
+          {canEdit && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                saveStatus === 'saved'
+                  ? 'bg-slate-800 text-slate-300'
+                  : saveStatus === 'saving'
+                    ? 'bg-indigo-950 text-indigo-300'
+                    : 'bg-amber-950 text-amber-300 border border-amber-800'
+              }`}
+            >
+              {saveStatus === 'saved'
+                ? 'Saved'
+                : saveStatus === 'saving'
+                  ? 'Saving...'
+                  : 'Offline · Cached'}
+            </span>
+          )}
           <span
             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
               wsStatus === 'connected'

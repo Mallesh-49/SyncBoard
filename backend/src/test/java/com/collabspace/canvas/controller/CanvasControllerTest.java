@@ -8,6 +8,8 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -24,6 +26,7 @@ import com.collabspace.user.model.User;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -108,5 +111,34 @@ class CanvasControllerTest {
                 .andExpect(status().isNoContent());
 
         verify(canvasService).deleteElement(boardId, elementId, userId);
+    }
+
+    @Test
+    void crdtStateGetAndPutWorkForAuthenticatedUser() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID boardId = UUID.randomUUID();
+        User mockUser = new User("ada@collabspace.dev", "hash", "Ada");
+        ReflectionTestUtils.setField(mockUser, "id", userId);
+        UserPrincipal principal = new UserPrincipal(mockUser);
+
+        byte[] bytes = new byte[]{7, 8, 9};
+        when(canvasService.getCrdtState(boardId, userId))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(bytes));
+
+        mockMvc.perform(get("/api/v1/boards/{boardId}/crdt-state", boardId).with(user(principal)))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(put("/api/v1/boards/{boardId}/crdt-state", boardId)
+                        .with(user(principal))
+                        .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                        .content(bytes))
+                .andExpect(status().isNoContent());
+
+        verify(canvasService).saveCrdtState(boardId, bytes, userId);
+
+        mockMvc.perform(get("/api/v1/boards/{boardId}/crdt-state", boardId).with(user(principal)))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(bytes));
     }
 }

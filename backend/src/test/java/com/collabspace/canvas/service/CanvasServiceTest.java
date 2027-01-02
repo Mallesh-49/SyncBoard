@@ -13,8 +13,10 @@ import com.collabspace.board.model.BoardRole;
 import com.collabspace.board.security.BoardPermissionService;
 import com.collabspace.canvas.dto.CanvasElementDto;
 import com.collabspace.canvas.dto.SaveCanvasElementRequest;
+import com.collabspace.canvas.model.BoardCrdtState;
 import com.collabspace.canvas.model.BoardElement;
 import com.collabspace.canvas.model.ElementType;
+import com.collabspace.canvas.repository.BoardCrdtStateRepository;
 import com.collabspace.canvas.repository.BoardElementRepository;
 import com.collabspace.common.exception.ForbiddenException;
 import com.collabspace.common.exception.ResourceNotFoundException;
@@ -34,6 +36,9 @@ class CanvasServiceTest {
 
     @Mock
     private BoardElementRepository elementRepository;
+
+    @Mock
+    private BoardCrdtStateRepository crdtStateRepository;
 
     @Mock
     private BoardPermissionService permissionService;
@@ -122,5 +127,25 @@ class CanvasServiceTest {
 
         assertThatThrownBy(() -> canvasService.deleteElement(boardId, elementId, userId))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void saveAndLoadCrdtState() {
+        UUID boardId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        byte[] payload = new byte[]{1, 2, 3, 4};
+
+        Board board = mock(Board.class);
+        BoardMember editor = new BoardMember(board, mock(User.class), BoardRole.EDITOR);
+        when(permissionService.requireEditor(boardId, userId)).thenReturn(editor);
+        when(permissionService.requireMember(boardId, userId)).thenReturn(editor);
+        when(crdtStateRepository.findById(boardId))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new BoardCrdtState(board, payload, editor.getUser())));
+
+        canvasService.saveCrdtState(boardId, payload, userId);
+        verify(crdtStateRepository).save(any(BoardCrdtState.class));
+
+        assertThat(canvasService.getCrdtState(boardId, userId)).contains(payload);
     }
 }

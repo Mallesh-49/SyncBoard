@@ -4,10 +4,13 @@ import com.collabspace.board.model.BoardMember;
 import com.collabspace.board.security.BoardPermissionService;
 import com.collabspace.canvas.dto.CanvasElementDto;
 import com.collabspace.canvas.dto.SaveCanvasElementRequest;
+import com.collabspace.canvas.model.BoardCrdtState;
 import com.collabspace.canvas.model.BoardElement;
+import com.collabspace.canvas.repository.BoardCrdtStateRepository;
 import com.collabspace.canvas.repository.BoardElementRepository;
 import com.collabspace.common.exception.ResourceNotFoundException;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,13 +19,16 @@ import org.springframework.transaction.annotation.Transactional;
 public class CanvasService {
 
     private final BoardElementRepository elementRepository;
+    private final BoardCrdtStateRepository crdtStateRepository;
     private final BoardPermissionService permissionService;
 
     public CanvasService(
             BoardElementRepository elementRepository,
+            BoardCrdtStateRepository crdtStateRepository,
             BoardPermissionService permissionService
     ) {
         this.elementRepository = elementRepository;
+        this.crdtStateRepository = crdtStateRepository;
         this.permissionService = permissionService;
     }
 
@@ -69,6 +75,22 @@ public class CanvasService {
         BoardElement element = elementRepository.findByIdAndBoardId(elementId, boardId)
                 .orElseThrow(() -> new ResourceNotFoundException("Canvas element not found"));
         elementRepository.delete(element);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<byte[]> getCrdtState(UUID boardId, UUID userId) {
+        permissionService.requireMember(boardId, userId);
+        return crdtStateRepository.findById(boardId).map(BoardCrdtState::getYjsState);
+    }
+
+    @Transactional
+    public void saveCrdtState(UUID boardId, byte[] state, UUID userId) {
+        BoardMember editor = permissionService.requireEditor(boardId, userId);
+        BoardCrdtState entity = crdtStateRepository.findById(boardId)
+                .orElseGet(() -> new BoardCrdtState(editor.getBoard(), state, editor.getUser()));
+        entity.setYjsState(state);
+        entity.setUpdatedBy(editor.getUser());
+        crdtStateRepository.save(entity);
     }
 
     private void applyProperties(BoardElement element, SaveCanvasElementRequest request, BoardMember editor) {

@@ -111,6 +111,12 @@ collabspace/
 - **Binary Yjs WebSocket Relay (`BoardWebSocketHandler.java`):**
   - Handles both JSON application frames (presence/cursors) and binary Yjs CRDT frames (`BinaryMessage`), enforcing `BoardRole.canEdit()` before relaying updates across the room and syncing full state to newly joined peers.
 
+### Phase 6 — Persistence & Recovery
+- **Database CRDT Storage (`V4__board_crdt_state.sql`):**
+  - `board_crdt_states` stores compacted Yjs binary state (`BYTEA`) per board via `GET/PUT /api/v1/boards/{boardId}/crdt-state`.
+- **Auto-Save & Offline Recovery (`offlineCrdtStorage.ts`, `useBoardRealtime.ts`):**
+  - Immediately caches local CRDT updates to `localStorage` with a dirty flag, debounces server persistence (1.5s) to PostgreSQL, and automatically merges & flushes offline edits upon WebSocket reconnect or `online` browser events.
+
 ---
 
 ## Prerequisites

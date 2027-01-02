@@ -8,6 +8,7 @@ import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -20,7 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/v1/boards/{boardId}/elements")
+@RequestMapping("/api/v1/boards/{boardId}")
 public class CanvasController {
 
     private final CanvasService canvasService;
@@ -29,7 +30,7 @@ public class CanvasController {
         this.canvasService = canvasService;
     }
 
-    @GetMapping
+    @GetMapping("/elements")
     public ResponseEntity<List<CanvasElementDto>> listElements(
             @PathVariable UUID boardId,
             @AuthenticationPrincipal UserPrincipal principal
@@ -37,7 +38,7 @@ public class CanvasController {
         return ResponseEntity.ok(canvasService.listElements(boardId, principal.getId()));
     }
 
-    @PostMapping
+    @PostMapping("/elements")
     public ResponseEntity<CanvasElementDto> createElement(
             @PathVariable UUID boardId,
             @Valid @RequestBody SaveCanvasElementRequest request,
@@ -47,7 +48,7 @@ public class CanvasController {
                 .body(canvasService.createElement(boardId, request, principal.getId()));
     }
 
-    @PutMapping("/{elementId}")
+    @PutMapping("/elements/{elementId}")
     public ResponseEntity<CanvasElementDto> updateElement(
             @PathVariable UUID boardId,
             @PathVariable UUID elementId,
@@ -57,13 +58,35 @@ public class CanvasController {
         return ResponseEntity.ok(canvasService.updateElement(boardId, elementId, request, principal.getId()));
     }
 
-    @DeleteMapping("/{elementId}")
+    @DeleteMapping("/elements/{elementId}")
     public ResponseEntity<Void> deleteElement(
             @PathVariable UUID boardId,
             @PathVariable UUID elementId,
             @AuthenticationPrincipal UserPrincipal principal
     ) {
         canvasService.deleteElement(boardId, elementId, principal.getId());
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping(value = "/crdt-state", produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    public ResponseEntity<byte[]> getCrdtState(
+            @PathVariable UUID boardId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return canvasService.getCrdtState(boardId, principal.getId())
+                .map(bytes -> ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                        .body(bytes))
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @PutMapping(value = "/crdt-state", consumes = MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    public ResponseEntity<Void> saveCrdtState(
+            @PathVariable UUID boardId,
+            @RequestBody byte[] state,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        canvasService.saveCrdtState(boardId, state, principal.getId());
         return ResponseEntity.noContent().build();
     }
 }
