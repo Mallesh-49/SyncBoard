@@ -3,6 +3,7 @@ import Konva from 'konva';
 import { Arrow, Circle, Group, Layer, Line, Rect, Stage, Text, Transformer } from 'react-konva';
 import { useAuth } from '../auth/AuthContext';
 import type { Board } from '../board/types';
+import { CollaborationDrawer } from '../collaboration/CollaborationDrawer';
 import { useBoardRealtime } from '../realtime/useBoardRealtime';
 import * as canvasApi from './canvasApi';
 import type { CanvasElement, CanvasTool, SaveCanvasElementPayload } from './types';
@@ -35,6 +36,7 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
   const [stageScale, setStageScale] = useState(1);
   const [stagePos, setStagePos] = useState({ x: 0, y: 0 });
   const [stageSize, setStageSize] = useState({ width: 1000, height: 650 });
+  const [showCollabDrawer, setShowCollabDrawer] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -480,6 +482,13 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
           >
             Reset View
           </button>
+          <button
+            type="button"
+            onClick={() => setShowCollabDrawer((prev) => !prev)}
+            className="rounded border border-indigo-700 bg-indigo-950/60 px-2.5 py-1 text-indigo-200 hover:bg-indigo-900/60"
+          >
+            Comments
+          </button>
         </div>
       </header>
 
@@ -489,7 +498,8 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
         </div>
       )}
 
-      <div ref={containerRef} className="relative flex-1 overflow-hidden">
+      <div className="relative flex flex-1 overflow-hidden">
+        <div ref={containerRef} className="relative flex-1 overflow-hidden">
         {loading && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-950/70 text-sm text-slate-300">
             Loading canvas...
@@ -716,6 +726,15 @@ export function CanvasWorkspace({ board, onBack }: CanvasWorkspaceProps) {
               </div>
             </div>
           </div>
+        )}
+        </div>
+
+        {showCollabDrawer && (
+          <CollaborationDrawer
+            boardId={board.id}
+            boardRole={board.role}
+            onClose={() => setShowCollabDrawer(false)}
+          />
         )}
       </div>
     </div>

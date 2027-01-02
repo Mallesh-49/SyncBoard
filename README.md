@@ -117,6 +117,16 @@ collabspace/
 - **Auto-Save & Offline Recovery (`offlineCrdtStorage.ts`, `useBoardRealtime.ts`):**
   - Immediately caches local CRDT updates to `localStorage` with a dirty flag, debounces server persistence (1.5s) to PostgreSQL, and automatically merges & flushes offline edits upon WebSocket reconnect or `online` browser events.
 
+### Phase 7 — Advanced Collaboration
+- **Database Schema (`V5__collaboration.sql`):**
+  - `comments`, `comment_reactions`, `activity_logs`, and `notifications`.
+- **Collaboration API (`/api/v1`):**
+  - `GET/POST /boards/{boardId}/comments`, `PATCH /comments/{commentId}/resolve`, `POST /comments/{commentId}/reactions` (enforces `COMMENTER`+ via `BoardPermissionService.requireCommenter`).
+  - Parses `@mentions` in comments to create `MENTION` notifications and records `activity_logs`.
+  - `GET /boards/{boardId}/activity`, `GET /notifications`, `PATCH /notifications/{id}/read`.
+- **Frontend Drawer (`CollaborationDrawer.tsx`):**
+  - Slide-over panel in `CanvasWorkspace` with Comments (threads, resolve, emoji reactions, `@mentions`), Activity feed, and Notifications tabs.
+
 ---
 
 ## Prerequisites

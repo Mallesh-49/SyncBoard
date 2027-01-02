@@ -46,6 +46,15 @@ public class BoardPermissionService {
     }
 
     @Transactional(readOnly = true)
+    public BoardMember requireCommenter(UUID boardId, UUID userId) {
+        BoardMember member = requireMember(boardId, userId);
+        if (!member.getRole().canComment()) {
+            throw new ForbiddenException("Commenter, editor, or owner permission required");
+        }
+        return member;
+    }
+
+    @Transactional(readOnly = true)
     public BoardMember requireOwner(UUID boardId, UUID userId) {
         BoardMember member = requireMember(boardId, userId);
         if (member.getRole() != BoardRole.OWNER) {
